@@ -278,6 +278,13 @@
     .animal-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   }
 
+  .pagination { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:7px; margin:22px auto 8px; direction:rtl; }
+  .page-btn { min-width:38px; height:38px; padding:0 11px; border:1px solid var(--border); border-radius:12px; background:var(--surface); color:var(--text); font-family:var(--font); font-size:.82rem; font-weight:800; cursor:pointer; box-shadow:var(--shadow-sm); }
+  .page-btn.active { background:var(--primary); border-color:var(--primary); color:#fff; }
+  .page-btn:disabled { opacity:.38; cursor:default; }
+  .page-ellipsis { color:var(--text-muted); padding:0 2px; font-weight:700; }
+  .page-summary { width:100%; text-align:center; color:var(--text-muted); font-size:.74rem; margin-top:3px; }
+
   .animal-card {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -666,6 +673,7 @@
 
 <main class="main-container">
   <div class="animal-grid" id="animalGrid"></div>
+  <nav class="pagination" id="pagination" aria-label="صفحه‌بندی فهرست جانوران"></nav>
 </main>
 
 <!-- Slide-up Detail View -->
@@ -5084,6 +5092,8 @@ function renderAnimal3D(canvas, animal, rotY = 0.65, rotX = 0.22, zoom = 1.0) {
 // ============================================================================
 let currentCategory = 'all';
 let searchQuery = '';
+let currentPage = 1;
+const PAGE_SIZE = 15;
 let activeAnimal = null;
 let studioRotY = 0.65;
 let studioRotX = 0.22;
@@ -5141,6 +5151,7 @@ const cardObserver = ('IntersectionObserver' in window)
 function renderGrid() {
   const grid = document.getElementById('animalGrid');
   const countBadge = document.getElementById('countBadge');
+  const pagination = document.getElementById('pagination');
   if (!grid) return;
 
   const q = searchQuery.trim().toLowerCase();
@@ -5157,9 +5168,9 @@ function renderGrid() {
     );
   });
 
-  if (countBadge) {
-    countBadge.textContent = `${toPersianDigits(filtered.length)} گونه و نژاد`;
-  }
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  currentPage = Math.min(Math.max(1, currentPage), pageCount);
+  if (countBadge) countBadge.textContent = `${toPersianDigits(filtered.length)} گونه و نژاد`;
 
   if (filtered.length === 0) {
     grid.innerHTML = `
@@ -5167,24 +5178,26 @@ function renderGrid() {
         <h3>موردی با این عبارت پیدا نشد!</h3>
         <p>عبارت جستجو را تغییر دهید یا دسته‌بندی را روی «همه دسته‌بندی‌ها» قرار دهید.</p>
         <button class="reset-filter-btn" id="resetFilterBtn">نمایش همه ${toPersianDigits(ANIMALS.length)} گونه</button>
-      </div>
-    `;
+      </div>`;
+    if (pagination) pagination.innerHTML = '';
     const btn = document.getElementById('resetFilterBtn');
-    if (btn) {
-      btn.addEventListener('click', () => {
-        searchQuery = '';
-        currentCategory = 'all';
-        document.getElementById('searchInput').value = '';
-        document.getElementById('clearSearch').classList.remove('visible');
-        document.getElementById('categoryFilter').value = 'all';
-        renderGrid();
-      });
-    }
+    if (btn) btn.addEventListener('click', () => {
+      searchQuery = '';
+      currentCategory = 'all';
+      currentPage = 1;
+      document.getElementById('searchInput').value = '';
+      document.getElementById('clearSearch').classList.remove('visible');
+      document.getElementById('categoryFilter').value = 'all';
+      renderGrid();
+    });
     return;
   }
 
+  const startIndex = (currentPage - 1) * PAGE_SIZE;
+  const pageAnimals = filtered.slice(startIndex, startIndex + PAGE_SIZE);
   const frag = document.createDocumentFragment();
-  filtered.forEach(a => {
+
+  pageAnimals.forEach(a => {
     const catMeta = CATEGORIES[a.cat];
     const card = document.createElement('article');
     card.className = 'animal-card';
@@ -5203,15 +5216,12 @@ function renderGrid() {
           <span class="diet-pill">${a.dietType}</span>
           <span>${a.lifespan.split('(')[0].trim()}</span>
         </div>
-      </div>
-    `;
+      </div>`;
     card.addEventListener('click', () => openDetail(a));
     frag.appendChild(card);
-
     const canvas = card.querySelector('canvas');
-    if (canvas && cardObserver) {
-      cardObserver.observe(canvas);
-    } else if (canvas) {
+    if (canvas && cardObserver) cardObserver.observe(canvas);
+    else if (canvas) {
       canvas.width = 280;
       canvas.height = 210;
       renderAnimal3D(canvas, a, 0.65, 0.22, 0.96);
@@ -5220,6 +5230,34 @@ function renderGrid() {
 
   grid.innerHTML = '';
   grid.appendChild(frag);
+
+  if (pagination) {
+    const buttons = [];
+    const addButton = (page, label, active = false, disabled = false, aria = '') => {
+      buttons.push(`<button type="button" class="page-btn${active ? ' active' : ''}" data-page="${page}" ${active ? 'aria-current="page"' : ''} ${disabled ? 'disabled' : ''} ${aria ? `aria-label="${aria}"` : ''}>${label}</button>`);
+    };
+    addButton(currentPage - 1, 'قبلی', false, currentPage === 1, 'صفحه قبلی');
+    const visiblePages = new Set([1, pageCount]);
+    for (let p = Math.max(1, currentPage - 2); p <= Math.min(pageCount, currentPage + 2); p++) visiblePages.add(p);
+    const sortedPages = [...visiblePages].sort((x, y) => x - y);
+    let previousPage = 0;
+    sortedPages.forEach(page => {
+      if (previousPage && page - previousPage > 1) buttons.push('<span class="page-ellipsis">…</span>');
+      addButton(page, toPersianDigits(page), page === currentPage, false, `صفحه ${page}`);
+      previousPage = page;
+    });
+    addButton(currentPage + 1, 'بعدی', false, currentPage === pageCount, 'صفحه بعدی');
+    const firstItem = startIndex + 1;
+    const lastItem = Math.min(startIndex + PAGE_SIZE, filtered.length);
+    pagination.innerHTML = `${buttons.join('')}<div class="page-summary">نمایش ${toPersianDigits(firstItem)} تا ${toPersianDigits(lastItem)} از ${toPersianDigits(filtered.length)} جانور · صفحه ${toPersianDigits(currentPage)} از ${toPersianDigits(pageCount)}</div>`;
+    pagination.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => {
+      const nextPage = Number(button.dataset.page);
+      if (!Number.isInteger(nextPage) || nextPage < 1 || nextPage > pageCount || nextPage === currentPage) return;
+      currentPage = nextPage;
+      renderGrid();
+      document.querySelector('.main-container').scrollIntoView({ behavior:'smooth', block:'start' });
+    }));
+  }
 }
 
 function openDetail(animal, pushState = true) {
@@ -5387,12 +5425,14 @@ function initApp() {
     const clearBtn = document.getElementById('clearSearch');
     searchInput.addEventListener('input', (e) => {
       searchQuery = e.target.value;
+      currentPage = 1;
       clearBtn.classList.toggle('visible', searchQuery.length > 0);
       renderGrid();
     });
 
     clearBtn.addEventListener('click', () => {
       searchQuery = '';
+      currentPage = 1;
       searchInput.value = '';
       clearBtn.classList.remove('visible');
       renderGrid();
@@ -5401,6 +5441,7 @@ function initApp() {
     // Single category select dropdown
     document.getElementById('categoryFilter').addEventListener('change', (e) => {
       currentCategory = e.target.value;
+      currentPage = 1;
       renderGrid();
     });
 
