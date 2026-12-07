@@ -623,7 +623,12 @@
     transform: translateX(-50%) translateY(0);
     opacity: 1;
   }
+.card-canvas-wrap model-card-wrap { display:block; width:100%; height:100%; }
+  .card-model-viewer { display:block; width:100%; height:100%; min-height:180px; background:transparent; pointer-events:none; --poster-color: transparent; }
+  .studio-viewport > model-viewer { display:block; width:100%; height:100%; min-height:320px; background:transparent; --poster-color: transparent; }
+  .studio-viewport > model-viewer::part(default-progress-bar) { background:#60A5FA; height:3px; }
 </style>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@4.4.0/dist/model-viewer.min.js" integrity="sha384-wjsPzEO+lXOf7d9csIDfAQpPt2OKuUU3m0K9qsdKIuzX4N8czSF6hdh23eAbZa3p" crossorigin="anonymous"></script>
 </head>
 <body>
 
@@ -4017,6 +4022,19 @@ function drawBiomeBackdrop(ctx, w, h, biome) {
 // ============================================================================
 const MESH_CACHE = new Map();
 
+// Real, textured GLB assets (CC0 1.0). Models load on demand; the procedural
+// renderer remains the offline fallback for species without a matched asset.
+const REALISTIC_MODEL_URLS = {
+  f1: 'https://cdn.mint.gg/owned-artifacts/6c6b6d257c7c412f798ee597fbb0dbaad56c1051d07454ef26dbd6666ee14a9f', // African lion
+  f2: 'https://cdn.mint.gg/owned-artifacts/9c96bf3c93ed9a2392187c8ec20d020ba12b24e0777ed24c5f40d81128d0475a', // Tiger
+  f3: 'https://cdn.mint.gg/owned-artifacts/03a393e81bc97afa8a90048fe6514b07dfee5d985af0822910ce441ca34f4311', // Siberian tiger
+  m1: 'https://cdn.mint.gg/owned-artifacts/b519f0e606cbf73db15b98ebe32b432b75892c8b9397b17a6d58412c998f8ea9', // African elephant
+  m10: 'https://cdn.mint.gg/owned-artifacts/5b74117a7bb6c9a3125bd50ec1d29c8d5b08a5a7b34558272b0fef277a009ec6' // Giraffe
+};
+function getRealisticModelUrl(animal) {
+  return animal ? REALISTIC_MODEL_URLS[animal.id] || '' : '';
+}
+
 function catmullRom(p0, p1, p2, p3, t) {
   const t2 = t * t, t3 = t2 * t;
   return 0.5 * (
@@ -4960,9 +4978,12 @@ function renderGrid() {
     const catMeta = CATEGORIES[a.cat];
     const card = document.createElement('article');
     card.className = 'animal-card';
+    const realisticModelUrl = getRealisticModelUrl(a);
     card.innerHTML = `
       <div class="card-canvas-wrap">
-        <canvas class="card-canvas" data-id="${a.id}"></canvas>
+        ${realisticModelUrl
+          ? `<model-viewer class="card-model-viewer" src="${realisticModelUrl}" alt="${a.fa}" loading="lazy" reveal="auto" interaction-prompt="none" camera-orbit="35deg 75deg auto" disable-zoom></model-viewer>`
+          : `<canvas class="card-canvas" data-id="${a.id}"></canvas>`}
         <span class="card-cat-tag" style="background:${catMeta.color}">${catMeta.icon} ${catMeta.name}</span>
       </div>
       <div class="card-body">
@@ -4978,9 +4999,9 @@ function renderGrid() {
     frag.appendChild(card);
 
     const canvas = card.querySelector('canvas');
-    if (cardObserver) {
+    if (canvas && cardObserver) {
       cardObserver.observe(canvas);
-    } else {
+    } else if (canvas) {
       canvas.width = 280;
       canvas.height = 210;
       renderAnimal3D(canvas, a, 0.65, 0.22, 0.96);
@@ -5056,6 +5077,12 @@ function openDetail(animal, pushState = true) {
     </div>
   `;
 
+  const studioViewport = document.getElementById('studioViewport');
+  const realisticModelUrl = getRealisticModelUrl(animal);
+  studioViewport.innerHTML = realisticModelUrl
+    ? `<model-viewer id="studioModelViewer" src="${realisticModelUrl}" alt="${animal.fa}" camera-controls auto-rotate rotation-per-second="12deg" touch-action="pan-y" interaction-prompt="auto" shadow-intensity="1" exposure="1.05" environment-image="neutral"></model-viewer><div class="studio-hint">🔄 برای چرخش ۳۶۰ درجه بکشید</div>`
+    : `<canvas id="studioCanvas"></canvas><div class="studio-hint">🔄 برای چرخش ۳۶۰ درجه بکشید</div>`;
+
   const overlay = document.getElementById('detailOverlay');
   overlay.classList.add('open');
   overlay.setAttribute('aria-hidden', 'false');
@@ -5085,8 +5112,11 @@ function closeDetail(fromPopState = false) {
 
 function resizeStudioCanvas() {
   const vp = document.getElementById('studioViewport');
+  const modelViewer = document.getElementById('studioModelViewer');
+  if (!vp) return;
+  if (modelViewer) return;
   const canvas = document.getElementById('studioCanvas');
-  if (!vp || !canvas) return;
+  if (!canvas) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.round(vp.clientWidth * dpr);
   canvas.height = Math.round(vp.clientHeight * dpr);
@@ -5097,7 +5127,9 @@ function resizeStudioCanvas() {
 
 function startStudioLoop() {
   if (animFrameId) cancelAnimationFrame(animFrameId);
+  if (document.getElementById('studioModelViewer')) return;
   const canvas = document.getElementById('studioCanvas');
+  if (!canvas) return;
   function step() {
     if (!activeAnimal) return;
     if (autoRotate && !isDragging) {
