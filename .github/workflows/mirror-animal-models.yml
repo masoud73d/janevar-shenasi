@@ -31,7 +31,7 @@ jobs:
 
           page = Path("index.html")
           html = page.read_text(encoding="utf-8")
-          model_urls = sorted(set(re.findall(r'https://cdn\\.mint\\.gg/owned-artifacts/[a-fA-F0-9]{64}', html)))
+model_urls = sorted(set(re.findall(r'https://cdn[.]mint[.]gg/owned-artifacts/[a-fA-F0-9]{64}', html)))
           if len(model_urls) < 100:
               raise SystemExit(f"Safety check failed: expected 100+ models, found {len(model_urls)}")
 
