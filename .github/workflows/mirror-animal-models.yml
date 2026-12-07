@@ -3,8 +3,6 @@ name: Mirror animal 3D assets to GitHub Pages
 on:
   push:
     branches: [main]
-    paths:
-      - ".github/workflows/mirror-animal-models.yml"
 
 permissions:
   contents: write
